@@ -1,0 +1,550 @@
+/**
+ * Deterministic developer utilities exposed as MCP tools.
+ * Self-contained, zero dependencies.
+ */
+
+const DIACRITICS = /[\u064B-\u065F\u0670\u06D6-\u06ED]/g;
+const TATWEEL = /\u0640/g;
+const EXTENDED = { "ک":"ك","ی":"ي","ے":"ي","ھ":"ه","ہ":"ه","گ":"ك","چ":"ج","پ":"ب","ڤ":"ف","ژ":"ز","ڭ":"ك","ݢ":"ك","ڨ":"ق","ۏ":"و" };
+
+function requireString(value, name) {
+  if (typeof value !== "string") throw new TypeError(`${name} must be a string`);
+  return value;
+}
+function toWesternDigits(text) {
+  return text
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
+export function normalizeArabic(text) {
+  return toWesternDigits(
+    requireString(text, "text")
+      .replace(/[کیےھہگچپڤژڭݢڨۏ]/g, (c) => EXTENDED[c] ?? c)
+      .replace(DIACRITICS, "")
+      .replace(TATWEEL, "")
+      .replace(/[إأآٱ]/g, "ا")
+      .replace(/ة/g, "ه")
+      .replace(/ى/g, "ي"),
+  ).toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+const TRANSLITERATION = {
+  "ا":"a","أ":"a","إ":"i","آ":"a","ب":"b","ت":"t","ث":"th","ج":"j","ح":"h","خ":"kh",
+  "د":"d","ذ":"dh","ر":"r","ز":"z","س":"s","ش":"sh","ص":"s","ض":"d","ط":"t","ظ":"z",
+  "ع":"a","غ":"gh","ف":"f","ق":"q","ك":"k","ل":"l","م":"m","ن":"n","ه":"h","ة":"h",
+  "و":"w","ؤ":"w","ي":"y","ى":"a","ئ":"y","ء":"",
+};
+export function slugifyArabic(text) {
+  const normalized = toWesternDigits(requireString(text, "text").replace(DIACRITICS, ""))
+    .toLowerCase().replace(/لا/g, "la");
+  let slug = "";
+  for (const char of normalized) {
+    if (char in TRANSLITERATION) slug += TRANSLITERATION[char];
+    else if (/[a-z0-9]/.test(char)) slug += char;
+    else slug += "-";
+  }
+  return slug.replace(/-+/g, "-").replace(/^-|-$/g, "");
+}
+
+/* ---------------- tafqeet ---------------- */
+const ONES = ["", "واحد", "اثنان", "ثلاثة", "أربعة", "خمسة", "ستة", "سبعة", "ثمانية", "تسعة"];
+const TEENS = ["عشرة", "أحد عشر", "اثنا عشر", "ثلاثة عشر", "أربعة عشر", "خمسة عشر", "ستة عشر", "سبعة عشر", "ثمانية عشر", "تسعة عشر"];
+const TENS = ["", "", "عشرون", "ثلاثون", "أربعون", "خمسون", "ستون", "سبعون", "ثمانون", "تسعون"];
+const HUNDREDS = ["", "مئة", "مئتان", "ثلاثمئة", "أربعمئة", "خمسمئة", "ستمئة", "سبعمئة", "ثمانمئة", "تسعمئة"];
+const SCALES = [
+  { value: 1_000_000_000, one: "مليار", two: "ملياران", few: "مليارات", many: "مليارًا" },
+  { value: 1_000_000, one: "مليون", two: "مليونان", few: "ملايين", many: "مليونًا" },
+  { value: 1_000, one: "ألف", two: "ألفان", few: "آلاف", many: "ألفًا" },
+];
+function underThousand(n) {
+  const parts = [];
+  const hundreds = Math.floor(n / 100);
+  const rest = n % 100;
+  if (hundreds) parts.push(HUNDREDS[hundreds]);
+  if (rest >= 10 && rest <= 19) parts.push(TEENS[rest - 10]);
+  else {
+    const ones = rest % 10, tens = Math.floor(rest / 10);
+    if (ones && tens) parts.push(`${ONES[ones]} و${TENS[tens]}`);
+    else if (ones) parts.push(ONES[ones]);
+    else if (tens) parts.push(TENS[tens]);
+  }
+  return parts.join(" و");
+}
+function scaleWords(count, scale) {
+  if (count === 1) return scale.one;
+  if (count === 2) return scale.two;
+  if (count >= 3 && count <= 10) return `${underThousand(count)} ${scale.few}`;
+  if (count >= 100) return `${underThousand(count)} ${scale.one}`;
+  return `${underThousand(count)} ${scale.many}`;
+}
+export function numberToArabicWords(value) {
+  if (!Number.isInteger(value)) throw new TypeError("amount must be an integer");
+  if (Math.abs(value) >= 1_000_000_000_000) throw new RangeError("amount is too large");
+  if (value === 0) return "صفر";
+  if (value < 0) return `سالب ${numberToArabicWords(-value)}`;
+  const parts = [];
+  let remaining = value;
+  for (const scale of SCALES) {
+    const count = Math.floor(remaining / scale.value);
+    if (count) { parts.push(scaleWords(count, scale)); remaining %= scale.value; }
+  }
+  if (remaining) parts.push(underThousand(remaining));
+  return parts.join(" و");
+}
+export function tafqeet(amount, currency = "ريالًا") {
+  return `${numberToArabicWords(amount)} ${currency}`;
+}
+
+/* ---------------- Hijri (arithmetic/civil) ---------------- */
+const HIJRI_MONTHS = ["Muharram","Safar","Rabiʻ I","Rabiʻ II","Jumada I","Jumada II","Rajab","Shaʻban","Ramadan","Shawwal","Dhu al-Qaʻdah","Dhu al-Hijjah"];
+const HIJRI_MONTHS_AR = ["محرم","صفر","ربيع الأول","ربيع الآخر","جمادى الأولى","جمادى الآخرة","رجب","شعبان","رمضان","شوال","ذو القعدة","ذو الحجة"];
+function gregorianToJdn(y, m, d) {
+  const a = Math.floor((14 - m) / 12);
+  const y2 = y + 4800 - a;
+  const m2 = m + 12 * a - 3;
+  return d + Math.floor((153 * m2 + 2) / 5) + 365 * y2 +
+    Math.floor(y2 / 4) - Math.floor(y2 / 100) + Math.floor(y2 / 400) - 32045;
+}
+function jdnToIslamic(jdn) {
+  let l = jdn - 1948440 + 10632;
+  const n = Math.floor((l - 1) / 10631);
+  l = l - 10631 * n + 354;
+  const j = Math.floor((10985 - l) / 5316) * Math.floor((50 * l) / 17719) +
+    Math.floor(l / 5670) * Math.floor((43 * l) / 15238);
+  l = l - Math.floor((30 - j) / 15) * Math.floor((17719 * j) / 50) -
+    Math.floor(j / 16) * Math.floor((15238 * j) / 43) + 29;
+  const month = Math.floor((24 * l) / 709);
+  const day = l - Math.floor((709 * month) / 24);
+  const year = 30 * n + j - 30;
+  return { year, month, day };
+}
+export function hijriConvert(date) {
+  requireString(date, "date");
+  const match = date.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) throw new TypeError("date must be an ISO date like 2026-12-16");
+  const [y, m, d] = match.slice(1).map(Number);
+  const probe = new Date(Date.UTC(y, m - 1, d));
+  if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== m - 1 || probe.getUTCDate() !== d) {
+    throw new TypeError("date is not a valid calendar date");
+  }
+  const hijri = jdnToIslamic(gregorianToJdn(y, m, d));
+  return {
+    ...hijri,
+    monthName: HIJRI_MONTHS[hijri.month - 1],
+    monthNameAr: HIJRI_MONTHS_AR[hijri.month - 1],
+    iso: `${hijri.year}-${String(hijri.month).padStart(2, "0")}-${String(hijri.day).padStart(2, "0")}`,
+    calendar: "islamic-civil (arithmetic; may differ by a day from sighting-based calendars)",
+  };
+}
+
+/* ---------------- Cron ---------------- */
+const MONTH_NAMES = { JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,DEC:12 };
+const DOW_NAMES = { SUN:0,MON:1,TUE:2,WED:3,THU:4,FRI:5,SAT:6 };
+const DOW_LABELS = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const SHORTCUTS = {
+  "@hourly":"0 * * * *", "@daily":"0 0 * * *", "@midnight":"0 0 * * *",
+  "@weekly":"0 0 * * 0", "@monthly":"0 0 1 * *", "@yearly":"0 0 1 1 *", "@annually":"0 0 1 1 *",
+};
+function parseField(field, min, max, names, label) {
+  const values = new Set();
+  for (const part of field.split(",")) {
+    const [range, stepText] = part.split("/");
+    const step = stepText === undefined ? 1 : Number(stepText);
+    if (!Number.isInteger(step) || step < 1) throw new TypeError(`invalid step in ${label}: ${part}`);
+    const resolve = (token) => {
+      const upper = token.toUpperCase();
+      if (names && upper in names) return names[upper];
+      const num = Number(token);
+      if (!Number.isInteger(num)) throw new TypeError(`invalid ${label} value: ${token}`);
+      return num;
+    };
+    let lo, hi;
+    if (range === "*") { lo = min; hi = max; }
+    else if (range.includes("-")) { [lo, hi] = range.split("-").map(resolve); }
+    else { lo = resolve(range); hi = stepText === undefined ? lo : max; }
+    if (lo < min || hi > max || lo > hi) throw new TypeError(`${label} out of range (${min}-${max}): ${part}`);
+    for (let v = lo; v <= hi; v += step) values.add(v === 7 && label === "day-of-week" ? 0 : v);
+  }
+  return [...values].sort((a, b) => a - b);
+}
+export function parseCron(expression) {
+  requireString(expression, "expression");
+  const expr = SHORTCUTS[expression.trim().toLowerCase()] ?? expression.trim();
+  const fields = expr.split(/\s+/);
+  if (fields.length !== 5) throw new TypeError("cron expression must have 5 fields (minute hour day-of-month month day-of-week)");
+  return {
+    minute: parseField(fields[0], 0, 59, null, "minute"),
+    hour: parseField(fields[1], 0, 23, null, "hour"),
+    dayOfMonth: parseField(fields[2], 1, 31, null, "day-of-month"),
+    month: parseField(fields[3], 1, 12, MONTH_NAMES, "month"),
+    dayOfWeek: parseField(fields[4], 0, 7, DOW_NAMES, "day-of-week"),
+    rawFields: fields,
+  };
+}
+function cronMatches(parsed, date) {
+  if (!parsed.minute.includes(date.getMinutes())) return false;
+  if (!parsed.hour.includes(date.getHours())) return false;
+  if (!parsed.month.includes(date.getMonth() + 1)) return false;
+  const domRestricted = parsed.rawFields[2] !== "*";
+  const dowRestricted = parsed.rawFields[4] !== "*";
+  const domMatch = parsed.dayOfMonth.includes(date.getDate());
+  const dowMatch = parsed.dayOfWeek.includes(date.getDay());
+  if (domRestricted && dowRestricted) return domMatch || dowMatch;
+  if (domRestricted) return domMatch;
+  if (dowRestricted) return dowMatch;
+  return true;
+}
+export function nextCronRuns(expression, { from = new Date(), count = 3 } = {}) {
+  const parsed = parseCron(expression);
+  const runs = [];
+  const cursor = new Date(from);
+  cursor.setSeconds(0, 0);
+  cursor.setMinutes(cursor.getMinutes() + 1);
+  const limit = new Date(from.getTime() + 5 * 366 * 24 * 3600 * 1000);
+  while (runs.length < count && cursor <= limit) {
+    if (!parsed.month.includes(cursor.getMonth() + 1)) {
+      cursor.setMonth(cursor.getMonth() + 1, 1); cursor.setHours(0, 0, 0, 0); continue;
+    }
+    if (cronMatches(parsed, cursor)) runs.push(new Date(cursor));
+    cursor.setMinutes(cursor.getMinutes() + 1);
+  }
+  if (runs.length < count) throw new RangeError("no upcoming runs found within 5 years");
+  return runs;
+}
+export function explainCron(expression) {
+  const parsed = parseCron(expression);
+  const [minuteF, hourF, domF, monthF, dowF] = parsed.rawFields;
+  const pad = (n) => String(n).padStart(2, "0");
+  let timePart;
+  if (minuteF === "*" && hourF === "*") timePart = "Every minute";
+  else if (/^\*\/\d+$/.test(minuteF) && hourF === "*") timePart = `Every ${minuteF.slice(2)} minutes`;
+  else if (parsed.minute.length === 1 && parsed.hour.length === 1) timePart = `At ${pad(parsed.hour[0])}:${pad(parsed.minute[0])}`;
+  else if (parsed.minute.length === 1 && hourF === "*") timePart = `At minute ${parsed.minute[0]} of every hour`;
+  else timePart = `At minute(s) ${parsed.minute.join(", ")} of hour(s) ${parsed.hour.join(", ")}`;
+
+  const dayParts = [];
+  const dowText = () => {
+    const days = parsed.dayOfWeek;
+    if (days.length >= 2 && days.every((d, i) => i === 0 || d === days[i - 1] + 1)) {
+      return `${DOW_LABELS[days[0]]} through ${DOW_LABELS[days[days.length - 1]]}`;
+    }
+    return days.map((d) => DOW_LABELS[d]).join(", ");
+  };
+  if (domF !== "*" && dowF !== "*") dayParts.push(`on day ${parsed.dayOfMonth.join(", ")} of the month or ${dowText()}`);
+  else if (domF !== "*") dayParts.push(`on day ${parsed.dayOfMonth.join(", ")} of the month`);
+  else if (dowF !== "*") dayParts.push(dowText());
+  if (monthF !== "*") {
+    const names = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+    dayParts.push(`in ${parsed.month.map((m) => names[m - 1]).join(", ")}`);
+  }
+  return dayParts.length ? `${timePart}, ${dayParts.join(", ")}` : timePart;
+}
+
+/* ---------------- Seeded RNG, dice, loot ---------------- */
+function hashSeed(seed) {
+  const text = String(seed);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  h ^= h >>> 16; h = Math.imul(h, 0x7feb352d); h ^= h >>> 15;
+  return h >>> 0;
+}
+export function createRng(seed = "dev-toolkit-mcp") {
+  let state = typeof seed === "number" ? seed >>> 0 : hashSeed(seed);
+  return {
+    next() {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    },
+    int(min, max) { return min + Math.floor(this.next() * (max - min + 1)); },
+  };
+}
+export function rollDice(notation, seed) {
+  requireString(notation, "notation");
+  const match = notation.trim().toLowerCase().match(/^(\d*)d(\d+)(kh1|kl1)?([+-]\d+)?$/);
+  if (!match) throw new TypeError("notation must look like 2d6+3, d20, or 2d20kh1");
+  const count = match[1] === "" ? 1 : Number(match[1]);
+  const sides = Number(match[2]);
+  if (count < 1 || count > 1000 || sides < 2 || sides > 10000) throw new RangeError("dice count/sides out of supported range");
+  const modifier = match[4] ? Number(match[4]) : 0;
+  const rng = createRng(seed ?? `dice:${notation}:${Date.now()}`);
+  const rolls = Array.from({ length: count }, () => rng.int(1, sides));
+  let kept = rolls;
+  if (match[3] === "kh1") kept = [Math.max(...rolls)];
+  if (match[3] === "kl1") kept = [Math.min(...rolls)];
+  const total = kept.reduce((a, b) => a + b, 0) + modifier;
+  return { notation, rolls, kept, modifier, total, seed: seed ?? null };
+}
+export function simulateLoot(entries, rolls = 1000, seed) {
+  if (!Array.isArray(entries) || entries.length === 0) throw new TypeError("entries must be a non-empty array");
+  if (!Number.isInteger(rolls) || rolls < 1 || rolls > 1_000_000) throw new RangeError("rolls must be an integer between 1 and 1000000");
+  let totalWeight = 0;
+  for (const entry of entries) {
+    if (!entry || typeof entry.item !== "string" || typeof entry.weight !== "number" || !(entry.weight >= 0)) {
+      throw new TypeError("each entry needs {item: string, weight: non-negative number}");
+    }
+    totalWeight += entry.weight;
+  }
+  if (totalWeight <= 0) throw new RangeError("total weight must be positive");
+  const rng = createRng(seed ?? "loot");
+  const counts = new Map(entries.map((e) => [e.item, 0]));
+  for (let i = 0; i < rolls; i++) {
+    let pick = rng.next() * totalWeight;
+    for (const entry of entries) {
+      pick -= entry.weight;
+      if (pick < 0) { counts.set(entry.item, counts.get(entry.item) + 1); break; }
+    }
+  }
+  return {
+    rolls,
+    seed: seed ?? null,
+    results: entries.map((e) => ({
+      item: e.item,
+      weight: e.weight,
+      expectedPercent: Math.round((e.weight / totalWeight) * 10000) / 100,
+      count: counts.get(e.item),
+      simulatedPercent: Math.round((counts.get(e.item) / rolls) * 10000) / 100,
+    })),
+  };
+}
+
+/* ---------------- Saudi IBAN + ZATCA ---------------- */
+export function validateSaudiIban(iban) {
+  requireString(iban, "iban");
+  const compact = toWesternDigits(iban).replace(/\s+/g, "").toUpperCase();
+  const formatValid = /^SA\d{22}$/.test(compact);
+  let valid = false;
+  if (formatValid) {
+    const rearranged = compact.slice(4) + compact.slice(0, 4);
+    let remainder = 0;
+    for (const char of rearranged) {
+      const digits = /[A-Z]/.test(char) ? String(char.charCodeAt(0) - 55) : char;
+      for (const digit of digits) remainder = (remainder * 10 + Number(digit)) % 97;
+    }
+    valid = remainder === 1;
+  }
+  return {
+    iban: compact,
+    valid,
+    formatValid,
+    bankCode: formatValid ? compact.slice(4, 6) : null,
+    accountNumber: formatValid ? compact.slice(6) : null,
+  };
+}
+export function zatcaQrPayload({ sellerName, vatNumber, timestamp, total, vatTotal }) {
+  requireString(sellerName, "sellerName");
+  requireString(vatNumber, "vatNumber");
+  requireString(timestamp, "timestamp");
+  if (!/^\d{15}$/.test(vatNumber)) throw new TypeError("vatNumber must be 15 digits");
+  if (typeof total !== "number" || typeof vatTotal !== "number") throw new TypeError("total and vatTotal must be numbers");
+  const when = new Date(timestamp);
+  if (Number.isNaN(when.getTime())) throw new TypeError("timestamp must be a valid ISO date-time");
+  const fields = [
+    [1, sellerName],
+    [2, vatNumber],
+    [3, when.toISOString().replace(/\.\d{3}Z$/, "Z")],
+    [4, total.toFixed(2)],
+    [5, vatTotal.toFixed(2)],
+  ];
+  const chunks = [];
+  for (const [tag, value] of fields) {
+    const bytes = Buffer.from(value, "utf8");
+    if (bytes.length > 255) throw new RangeError(`field ${tag} is too long`);
+    chunks.push(Buffer.from([tag, bytes.length]), bytes);
+  }
+  return Buffer.concat(chunks).toString("base64");
+}
+
+/* ---------------- Env secret scanning ---------------- */
+const SECRET_PATTERNS = [
+  ["OpenAI-style key", /\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}/g],
+  ["GitHub token", /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}/g],
+  ["AWS access key", /\bAKIA[0-9A-Z]{16}\b/g],
+  ["Slack token", /\bxox[baprs]-[A-Za-z0-9-]{10,}/g],
+  ["Google API key", /\bAIza[0-9A-Za-z_-]{20,}/g],
+  ["npm token", /\bnpm_[A-Za-z0-9]{20,}/g],
+  ["Stripe key", /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}/g],
+  ["JWT", /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g],
+  ["Private key", /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g],
+];
+function mask(value) {
+  if (value.length <= 6) return `${value.slice(0, 2)}… (${value.length} chars)`;
+  return `${value.slice(0, 4)}… (${value.length} chars)`;
+}
+function shannonEntropy(text) {
+  const freq = new Map();
+  for (const char of text) freq.set(char, (freq.get(char) ?? 0) + 1);
+  let entropy = 0;
+  for (const count of freq.values()) {
+    const p = count / text.length;
+    entropy -= p * Math.log2(p);
+  }
+  return entropy;
+}
+const PLACEHOLDER = /^(your[-_ ]|<[^>]+>$|changeme|change-me|example|placeholder|xxx+|\$\{[^}]+\}|todo)/i;
+export function scanEnvSecrets(text) {
+  requireString(text, "text");
+  const findings = [];
+  const lines = text.split(/\r?\n/);
+  lines.forEach((line, index) => {
+    const lineNumber = index + 1;
+    for (const [kind, pattern] of SECRET_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const match of line.matchAll(pattern)) {
+        findings.push({ line: lineNumber, kind, preview: mask(match[0]) });
+      }
+    }
+    const assignment = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+?)\s*$/);
+    if (assignment) {
+      const [, key, rawValue] = assignment;
+      const value = rawValue.replace(/^["']|["']$/g, "");
+      const alreadyFound = findings.some((f) => f.line === lineNumber);
+      if (!alreadyFound && !PLACEHOLDER.test(value) && value.length >= 32 &&
+          shannonEntropy(value) >= 4.2 && /[a-z]/.test(value) && /[A-Z0-9]/.test(value)) {
+        findings.push({ line: lineNumber, kind: `high-entropy value for ${key}`, preview: mask(value) });
+      } else if (!alreadyFound && /(SECRET|TOKEN|PASSWORD|PRIVATE|API_?KEY)/i.test(key) &&
+                 !PLACEHOLDER.test(value) && value.length >= 16) {
+        findings.push({ line: lineNumber, kind: `secret-looking value for ${key}`, preview: mask(value) });
+      }
+    }
+  });
+  return { findings, count: findings.length, note: "Heuristic scan; previews are masked. Rotate anything that was ever committed." };
+}
+
+/* ---------------- Tool registry ---------------- */
+function textResult(text, structuredContent) {
+  const result = { content: [{ type: "text", text }] };
+  if (structuredContent !== undefined) result.structuredContent = structuredContent;
+  return result;
+}
+
+export const TOOLS = [
+  {
+    name: "normalize_arabic",
+    description: "Normalize Arabic text for search: unify alef forms, ة/ه, ى/ي, strip diacritics/tatweel, fold Persian/Urdu letters, convert Arabic digits.",
+    inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+    handler: ({ text }) => textResult(normalizeArabic(text), { normalized: normalizeArabic(text) }),
+  },
+  {
+    name: "tafqeet",
+    description: "Convert an integer amount to Arabic words (tafqeet), as used on invoices and cheques. Example: 1250 -> ألف ومئتان وخمسون ريالًا.",
+    inputSchema: { type: "object", properties: { amount: { type: "integer" }, currency: { type: "string", default: "ريالًا" } }, required: ["amount"] },
+    handler: ({ amount, currency }) => {
+      const words = numberToArabicWords(amount);
+      const withCurrency = tafqeet(amount, currency ?? "ريالًا");
+      return textResult(withCurrency, { amount, words, tafqeet: withCurrency });
+    },
+  },
+  {
+    name: "hijri_convert",
+    description: "Convert a Gregorian ISO date (YYYY-MM-DD) to the Hijri date using the arithmetic (civil) Islamic calendar.",
+    inputSchema: { type: "object", properties: { date: { type: "string", description: "ISO date, e.g. 2026-12-16" } }, required: ["date"] },
+    handler: ({ date }) => {
+      const hijri = hijriConvert(date);
+      return textResult(`${date} = ${hijri.day} ${hijri.monthNameAr} ${hijri.year} هـ (${hijri.iso})`, hijri);
+    },
+  },
+  {
+    name: "explain_cron",
+    description: "Explain a 5-field cron expression in plain English and list the next 3 run times (local time).",
+    inputSchema: { type: "object", properties: { expression: { type: "string", example: "0 9 * * 1-5" } }, required: ["expression"] },
+    handler: ({ expression }) => {
+      const explanation = explainCron(expression);
+      const nextRuns = nextCronRuns(expression, { count: 3 }).map((d) => d.toISOString());
+      return textResult(`${explanation}\nNext runs: ${nextRuns.join(", ")}`, { expression, explanation, nextRuns });
+    },
+  },
+  {
+    name: "roll_dice",
+    description: "Roll dice notation like 2d6+3, d20, 2d20kh1 (advantage) or 2d20kl1 (disadvantage). Pass a seed for reproducible rolls.",
+    inputSchema: { type: "object", properties: { notation: { type: "string" }, seed: { type: ["string", "number"] } }, required: ["notation"] },
+    handler: ({ notation, seed }) => {
+      const result = rollDice(notation, seed);
+      return textResult(`${notation}: rolled [${result.rolls.join(", ")}]${result.modifier ? ` ${result.modifier > 0 ? "+" : ""}${result.modifier}` : ""} = ${result.total}`, result);
+    },
+  },
+  {
+    name: "simulate_loot",
+    description: "Simulate weighted loot-table drops and report expected vs simulated percentages. Pass a seed for reproducibility.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        entries: { type: "array", items: { type: "object", properties: { item: { type: "string" }, weight: { type: "number" } }, required: ["item", "weight"] } },
+        rolls: { type: "integer", default: 1000 },
+        seed: { type: ["string", "number"] },
+      },
+      required: ["entries"],
+    },
+    handler: ({ entries, rolls, seed }) => {
+      const result = simulateLoot(entries, rolls ?? 1000, seed);
+      const lines = result.results.map((r) => `${r.item}: expected ${r.expectedPercent}%, simulated ${r.simulatedPercent}% (${r.count}/${result.rolls})`);
+      return textResult(lines.join("\n"), result);
+    },
+  },
+  {
+    name: "validate_saudi_iban",
+    description: "Validate a Saudi IBAN (SA + 22 digits, ISO mod-97 checksum) and extract its bank code.",
+    inputSchema: { type: "object", properties: { iban: { type: "string" } }, required: ["iban"] },
+    handler: ({ iban }) => {
+      const result = validateSaudiIban(iban);
+      return textResult(result.valid ? `Valid Saudi IBAN (bank code ${result.bankCode})` : "Invalid Saudi IBAN", result);
+    },
+  },
+  {
+    name: "zatca_qr_payload",
+    description: "Build the ZATCA Phase 1 e-invoice QR payload (TLV, base64) from seller name, 15-digit VAT number, timestamp, total and VAT total.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sellerName: { type: "string" }, vatNumber: { type: "string" },
+        timestamp: { type: "string", description: "ISO date-time" },
+        total: { type: "number" }, vatTotal: { type: "number" },
+      },
+      required: ["sellerName", "vatNumber", "timestamp", "total", "vatTotal"],
+    },
+    handler: (args) => {
+      const payload = zatcaQrPayload(args);
+      return textResult(payload, { payload });
+    },
+  },
+  {
+    name: "scan_env_secrets",
+    description: "Scan .env file text for suspicious committed secrets (known key formats, high-entropy values). Previews are masked; full values are never returned.",
+    inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+    handler: ({ text }) => {
+      const result = scanEnvSecrets(text);
+      const summary = result.count === 0
+        ? "No suspicious secrets found."
+        : result.findings.map((f) => `Line ${f.line}: ${f.kind} — ${f.preview}`).join("\n");
+      return textResult(summary, result);
+    },
+  },
+  {
+    name: "slugify_arabic",
+    description: "Create a URL-safe Latin slug from Arabic or mixed text. Example: مرحبا بالعالم -> mrhba-balaalm.",
+    inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+    handler: ({ text }) => textResult(slugifyArabic(text), { slug: slugifyArabic(text) }),
+  },
+];
+
+export function listTools() {
+  return TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+}
+
+export function callTool(name, args = {}) {
+  const tool = TOOLS.find((t) => t.name === name);
+  if (!tool) {
+    return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+  }
+  try {
+    return tool.handler(args ?? {});
+  } catch (error) {
+    return { content: [{ type: "text", text: `Error: ${error.message}` }], isError: true };
+  }
+}
