@@ -15,7 +15,7 @@ in one stdio server with no dependencies and no network calls.
 ### Claude Code
 
 ```bash
-claude mcp add dev-toolkit -- npx -y dev-toolkit-mcp
+claude mcp add dev-toolkit -- npx -y @6afe/dev-toolkit-mcp
 ```
 
 ### Claude Desktop
@@ -39,7 +39,7 @@ The server speaks MCP over stdio (JSON-RPC 2.0, newline-delimited).
 Run it directly:
 
 ```bash
-npx -y dev-toolkit-mcp
+npx -y @6afe/dev-toolkit-mcp
 ```
 
 ## Tools
