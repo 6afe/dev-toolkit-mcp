@@ -6,7 +6,7 @@
 import { createInterface } from "node:readline";
 import { listTools, callTool } from "./tools.js";
 
-export const SERVER_INFO = { name: "dev-toolkit-mcp", version: "1.1.0" };
+export const SERVER_INFO = { name: "udda", version: "1.2.0" };
 export const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
 /** Protocol revisions this server actually implements, newest first. */
 export const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -51,10 +51,12 @@ export function handleMessage(message) {
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
         instructions:
-          "Deterministic developer utilities: Arabic normalization/slug/tafqeet, " +
-          "Hijri conversion (both directions, plus today), cron explanation and " +
-          "next runs, seeded dice/loot, Saudi IBAN validation, ZATCA QR payloads, " +
-          "and .env secret scanning/redaction. All tools are read-only and local.",
+          "udda (formerly @6afe/dev-toolkit-mcp): developer " +
+          "utilities. Deterministic Arabic normalization/slug/tafqeet, Hijri conversion " +
+          "(both directions, plus today), cron explanation and next runs, " +
+          "seeded dice/loot, Saudi IBAN validation, ZATCA QR payloads, .env " +
+          "secret scanning/redaction, Bayan normalization, UUIDs, JSON " +
+          "formatting, and hashing. All tools are read-only and local.",
       });
     }
     case "notifications/initialized":
@@ -103,7 +105,7 @@ export function handleLine(line) {
     const result = handleMessage(message);
     return result ? JSON.stringify(result) : null;
   } catch (error) {
-    console.error(`[dev-toolkit-mcp] internal error: ${error.stack ?? error}`);
+    console.error(`[udda] internal error: ${error.stack ?? error}`);
     return JSON.stringify(errorResponse(message?.id ?? null, -32603, "Internal error"));
   }
 }

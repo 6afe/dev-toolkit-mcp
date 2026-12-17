@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+- **Rebrand: `@6afe/dev-toolkit-mcp` is now `udda`** (عدة, "toolkit"). Update MCP configs to `npx -y udda`; the
+  `dev-toolkit-mcp` bin name remains as an alias and serverInfo
+  now reports `udda`.
+- Four new tools (18 total): `bayan_normalize` (Bayan-style Arabic
+  normalization: NFKC, hamza carriers, digits, punctuation),
+  `generate_uuid` (RFC 4122 v4, batches), `format_json`
+  (validate/pretty-print/minify, stable key sorting), and
+  `hash_text` (sha256/sha512/sha1/md5, hex/base64).
+
 ## 1.1.0
 
 - Four new tools (14 total): `hijri_today` (optional IANA timezone),

@@ -31,8 +31,8 @@ test("initialize echoes client protocol version", () => {
   const res = handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } });
   assert.equal(res.result.protocolVersion, "2025-03-26");
   assert.deepEqual(res.result.capabilities, { tools: { listChanged: false } });
-  assert.equal(res.result.serverInfo.name, "dev-toolkit-mcp");
-  assert.equal(res.result.serverInfo.version, "1.1.0");
+  assert.equal(res.result.serverInfo.name, "udda");
+  assert.equal(res.result.serverInfo.version, "1.2.0");
 });
 
 test("initialize negotiates: unsupported version gets newest supported", () => {
@@ -58,9 +58,9 @@ test("unknown notification is ignored", () => {
   assert.equal(handleMessage({ jsonrpc: "2.0", method: "notifications/whatever" }), null);
 });
 
-test("tools/list exposes 14 tools with schemas and annotations", () => {
+test("tools/list exposes 18 tools with schemas and annotations", () => {
   const res = handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/list" });
-  assert.equal(res.result.tools.length, 14);
+  assert.equal(res.result.tools.length, 18);
   for (const tool of res.result.tools) {
     assert.equal(typeof tool.name, "string");
     assert.equal(typeof tool.description, "string");
@@ -108,8 +108,8 @@ test("spawned server handles a full session", async () => {
     { jsonrpc: "2.0", id: 4, method: "ping" },
   ]);
   assert.equal(messages.length, 4);
-  assert.equal(messages[0].result.serverInfo.name, "dev-toolkit-mcp");
-  assert.equal(messages[1].result.tools.length, 14);
+  assert.equal(messages[0].result.serverInfo.name, "udda");
+  assert.equal(messages[1].result.tools.length, 18);
   assert.equal(messages[2].result.content[0].text, "الاداره");
   assert.deepEqual(messages[3].result, {});
 });
@@ -306,6 +306,10 @@ test("every listed tool is callable through tools/call", () => {
     hijri_to_gregorian: { year: 1448, month: 7, day: 6 },
     cron_next_runs: { expression: "0 9 * * 1-5", count: 2 },
     redact_env: { text: "PORT=3000" },
+    bayan_normalize: { text: "الإدارة" },
+    generate_uuid: { count: 1 },
+    format_json: { text: "{\"a\":1}" },
+    hash_text: { text: "abc" },
   };
   for (const tool of listTools()) {
     const res = handleMessage({

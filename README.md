@@ -1,4 +1,9 @@
-# dev-toolkit-mcp
+# udda · عدة
+
+> **udda** (عدة, "toolkit") — a kit of deterministic developer
+> tools for your MCP client. Formerly `@6afe/dev-toolkit-mcp`; same
+> tools, new name. The old package and `dev-toolkit-mcp` bin alias
+> still work, but new configs should use `udda`.
 
 A zero-dependency [Model Context Protocol](https://modelcontextprotocol.io)
 (MCP) server that gives Claude — and any other MCP client — a bundle of
@@ -8,15 +13,16 @@ LLM should not guess at, implemented as exact local tools.
 Arabic text normalization and tafqeet, Hijri date conversion (both
 directions, plus today), cron explanation and next runs, seeded dice and
 loot simulation for game developers, Saudi IBAN validation, ZATCA
-e-invoice QR payloads, and `.env` secret scanning/redaction — 14 tools in
-one stdio server with no dependencies and no network calls.
+e-invoice QR payloads, `.env` secret scanning/redaction, Bayan
+normalization, UUID generation, JSON formatting, and hashing — 18 tools
+in one stdio server with no dependencies and no network calls.
 
 ## Install
 
 ### Claude Code
 
 ```bash
-claude mcp add dev-toolkit -- npx -y @6afe/dev-toolkit-mcp
+claude mcp add udda -- npx -y udda
 ```
 
 ### Claude Desktop
@@ -26,9 +32,9 @@ Add to your `claude_desktop_config.json`:
 ```json
 {
   "mcpServers": {
-    "dev-toolkit": {
+    "udda": {
       "command": "npx",
-      "args": ["-y", "@6afe/dev-toolkit-mcp"]
+      "args": ["-y", "udda"]
     }
   }
 }
@@ -42,10 +48,10 @@ key, not `mcpServers`):
 ```json
 {
   "servers": {
-    "dev-toolkit": {
+    "udda": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@6afe/dev-toolkit-mcp"]
+      "args": ["-y", "udda"]
     }
   }
 }
@@ -57,7 +63,7 @@ The server speaks MCP over stdio (JSON-RPC 2.0, newline-delimited).
 Run it directly:
 
 ```bash
-npx -y @6afe/dev-toolkit-mcp
+npx -y udda
 ```
 
 ## Tools
@@ -104,8 +110,15 @@ See [`examples/session.jsonl`](examples/session.jsonl) for a sample
 JSON-RPC session you can pipe into the server:
 
 ```bash
-node bin/dev-toolkit-mcp.js < examples/session.jsonl
+node bin/udda.js < examples/session.jsonl
 ```
+
+## What's new in 1.2.0
+
+**Rebrand: `@6afe/dev-toolkit-mcp` is now `udda`** — update your
+MCP config to `npx -y udda` (the old bin name remains as an
+alias). Four new tools (18 total): `bayan_normalize`,
+`generate_uuid`, `format_json`, and `hash_text`.
 
 ## Notes
 

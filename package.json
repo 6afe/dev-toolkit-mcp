@@ -1,12 +1,13 @@
 {
   "author": "Mohammed Alshehri (6afe)",
   "bin": {
+    "udda": "./bin/udda.js",
     "dev-toolkit-mcp": "./bin/dev-toolkit-mcp.js"
   },
   "bugs": {
     "url": "https://github.com/6afe/dev-toolkit-mcp/issues"
   },
-  "description": "Zero-dependency MCP server bundling deterministic developer utilities for Claude and other MCP clients: Arabic normalization, slug and tafqeet, Hijri conversion both ways plus today, cron explanation and next runs, seeded dice and loot simulation, Saudi IBAN validation, ZATCA QR payloads, and .env secret scanning/redaction.",
+  "description": "udda (عدة, \"toolkit\") — zero-dependency MCP server bundling deterministic developer utilities for Claude and other MCP clients: Arabic/Bayan normalization, slug and tafqeet, Hijri conversion, cron, seeded dice and loot, Saudi IBAN, ZATCA QR, .env secret scanning/redaction, UUIDs, JSON formatting, and hashing. Formerly @6afe/dev-toolkit-mcp.",
   "engines": {
     "node": ">=18"
   },
@@ -18,20 +19,25 @@
   ],
   "homepage": "https://github.com/6afe/dev-toolkit-mcp#readme",
   "keywords": [
+    "udda",
     "mcp",
     "model-context-protocol",
     "claude",
     "claude-code",
     "arabic",
+    "bayan",
     "hijri",
     "cron",
     "game-dev",
     "saudi",
-    "zatca"
+    "zatca",
+    "uuid",
+    "json",
+    "hash"
   ],
   "license": "MIT",
   "main": "./src/index.js",
-  "name": "@6afe/dev-toolkit-mcp",
+  "name": "udda",
   "publishConfig": {
     "access": "public"
   },
@@ -40,9 +46,9 @@
     "url": "git+https://github.com/6afe/dev-toolkit-mcp.git"
   },
   "scripts": {
-    "start": "node bin/dev-toolkit-mcp.js",
+    "start": "node bin/udda.js",
     "test": "node --test"
   },
   "type": "module",
-  "version": "1.1.0"
+  "version": "1.2.0"
 }

@@ -1,7 +1,8 @@
 /**
- * Deterministic developer utilities exposed as MCP tools.
- * Self-contained, zero dependencies.
+ * udda (formerly @6afe/dev-toolkit-mcp) — deterministic developer
+ * utilities exposed as MCP tools. Self-contained, zero dependencies.
  */
+import { createHash, randomUUID } from "node:crypto";
 
 const DIACRITICS = /[\u064B-\u065F\u0670\u06D6-\u06ED]/g;
 const TATWEEL = /\u0640/g;
@@ -520,6 +521,121 @@ export function redactEnv(text) {
   return { redacted: lines.join("\n"), count: redactedKeys.length, keys: redactedKeys };
 }
 
+/* ---------------- Bayan normalize, UUID, JSON, hash (v1.2.0) ---------------- */
+
+/**
+ * Bayan-style Arabic normalization (inline implementation): stronger
+ * than normalizeArabic — Unicode NFKC folds presentation forms and
+ * ligatures, hamza carriers unify (ؤ→و, ئ→ي, ء dropped optionally),
+ * Arabic punctuation and tatweel/diacritics are stripped, digits
+ * fold to Western, and whitespace collapses. Options let callers
+ * keep ة distinct (for display) or strip punctuation entirely
+ * (for search indexing).
+ */
+export function bayanNormalize(text, options = {}) {
+  const {
+    keepTaMarbuta = false,
+    stripPunctuation = false,
+    foldDigits = true,
+  } = options ?? {};
+  let out = requireString(text, "text").normalize("NFKC");
+  out = out
+    .replace(/[کیےھہگچپڤژڭݢڨۏ]/g, (c) => EXTENDED[c] ?? c)
+    .replace(DIACRITICS, "")
+    .replace(TATWEEL, "")
+    .replace(/[إأآٱ]/g, "ا")
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي")
+    .replace(/ى/g, "ي")
+    .replace(/ـ/g, "");
+  if (!keepTaMarbuta) out = out.replace(/ة/g, "ه");
+  if (foldDigits) out = toWesternDigits(out);
+  // Arabic punctuation to ASCII equivalents (or out entirely).
+  out = out.replace(/،/g, ",").replace(/؛/g, ";").replace(/؟/g, "?")
+    .replace(/[«»“”]/g, '"').replace(/[‘’]/g, "'");
+  if (stripPunctuation) out = out.replace(/[^\p{L}\p{N}\s]/gu, " ");
+  return out.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/** Generate RFC 4122 version-4 UUIDs (crypto-grade randomness). */
+export function generateUuid(count = 1, options = {}) {
+  if (!Number.isInteger(count) || count < 1 || count > 1000) {
+    throw new RangeError("count must be an integer between 1 and 1000");
+  }
+  const uuids = Array.from({ length: count }, () => randomUUID());
+  return options.uppercase ? uuids.map((u) => u.toUpperCase()) : uuids;
+}
+
+function sortKeysDeep(value) {
+  if (Array.isArray(value)) return value.map(sortKeysDeep);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value).sort().map((key) => [key, sortKeysDeep(value[key])]),
+    );
+  }
+  return value;
+}
+
+/**
+ * Validate and pretty-print JSON. Options: indent (0-8 spaces,
+ * default 2; 0 = minify), sortKeys (stable key order for diffs).
+ * Errors name the parse problem instead of returning partial output.
+ */
+export function formatJson(text, options = {}) {
+  requireString(text, "text");
+  const { indent = 2, sortKeys = false } = options ?? {};
+  if (!Number.isInteger(indent) || indent < 0 || indent > 8) {
+    throw new RangeError("indent must be an integer between 0 and 8");
+  }
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    throw new TypeError(`invalid JSON: ${error.message}`);
+  }
+  const prepared = sortKeys ? sortKeysDeep(value) : value;
+  const formatted = indent === 0
+    ? JSON.stringify(prepared)
+    : JSON.stringify(prepared, null, indent);
+  return {
+    formatted,
+    valid: true,
+    type: Array.isArray(value) ? "array" : value === null ? "null" : typeof value,
+    keys: value && typeof value === "object" && !Array.isArray(value)
+      ? Object.keys(value).length
+      : null,
+    bytes: Buffer.byteLength(formatted, "utf8"),
+  };
+}
+
+const HASH_ALGORITHMS = new Set(["sha256", "sha512", "sha1", "md5"]);
+
+/**
+ * Hash text (UTF-8) with sha256 (default), sha512, sha1, or md5.
+ * sha1/md5 are for checksums and legacy interop only — the result
+ * says so. Encoding: hex (default) or base64.
+ */
+export function hashText(text, options = {}) {
+  requireString(text, "text");
+  const { algorithm = "sha256", encoding = "hex" } = options ?? {};
+  const algo = String(algorithm).toLowerCase().replace("-", "");
+  if (!HASH_ALGORITHMS.has(algo)) {
+    throw new TypeError(`algorithm must be one of: ${[...HASH_ALGORITHMS].join(", ")}`);
+  }
+  if (encoding !== "hex" && encoding !== "base64") {
+    throw new TypeError("encoding must be \"hex\" or \"base64\"");
+  }
+  const digest = createHash(algo).update(text, "utf8").digest(encoding);
+  return {
+    algorithm: algo,
+    encoding,
+    digest,
+    ...(algo === "md5" || algo === "sha1"
+      ? { warning: `${algo} is broken for security use; fine for checksums/legacy interop only` }
+      : {}),
+  };
+}
+
 /* ---------------- Tool registry ---------------- */
 function textResult(text, structuredContent) {
   const result = { content: [{ type: "text", text }] };
@@ -695,6 +811,74 @@ export const TOOLS = [
     handler: ({ text }) => {
       const result = redactEnv(text);
       return textResult(result.redacted, result);
+    },
+  },
+  {
+    name: "bayan_normalize",
+    description: "Bayan-style Arabic normalization for search/indexing: NFKC presentation-form folding, hamza carriers (ؤ/ئ), alef forms, ة/ه, ى/ي, diacritics/tatweel stripped, Arabic digits and punctuation folded. Options: keepTaMarbuta, stripPunctuation, foldDigits.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string" },
+        keepTaMarbuta: { type: "boolean", default: false },
+        stripPunctuation: { type: "boolean", default: false },
+        foldDigits: { type: "boolean", default: true },
+      },
+      required: ["text"],
+    },
+    handler: ({ text, keepTaMarbuta, stripPunctuation, foldDigits }) => {
+      const normalized = bayanNormalize(text, { keepTaMarbuta, stripPunctuation, foldDigits });
+      return textResult(normalized, { normalized });
+    },
+  },
+  {
+    name: "generate_uuid",
+    annotations: { idempotentHint: false },
+    description: "Generate RFC 4122 version-4 UUIDs using cryptographic randomness. count 1-1000 (default 1); uppercase optional.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        count: { type: "integer", minimum: 1, maximum: 1000, default: 1 },
+        uppercase: { type: "boolean", default: false },
+      },
+    },
+    handler: ({ count = 1, uppercase = false }) => {
+      const uuids = generateUuid(count, { uppercase });
+      return textResult(uuids.join("\n"), { uuids, count: uuids.length, version: 4 });
+    },
+  },
+  {
+    name: "format_json",
+    description: "Validate and pretty-print JSON text. indent 0-8 (default 2; 0 minifies); sortKeys gives stable key order for diffs. Invalid JSON returns a clear error.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string" },
+        indent: { type: "integer", minimum: 0, maximum: 8, default: 2 },
+        sortKeys: { type: "boolean", default: false },
+      },
+      required: ["text"],
+    },
+    handler: ({ text, indent, sortKeys }) => {
+      const result = formatJson(text, { indent, sortKeys });
+      return textResult(result.formatted, result);
+    },
+  },
+  {
+    name: "hash_text",
+    description: "Hash UTF-8 text with sha256 (default), sha512, sha1, or md5; hex or base64 output. sha1/md5 are checksum-only and the result warns about it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string" },
+        algorithm: { type: "string", enum: ["sha256", "sha512", "sha1", "md5"], default: "sha256" },
+        encoding: { type: "string", enum: ["hex", "base64"], default: "hex" },
+      },
+      required: ["text"],
+    },
+    handler: ({ text, algorithm, encoding }) => {
+      const result = hashText(text, { algorithm, encoding });
+      return textResult(result.digest, result);
     },
   },
 ];

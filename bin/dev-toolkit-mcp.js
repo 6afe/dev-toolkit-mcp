@@ -1,4 +1,3 @@
 #!/usr/bin/env node
-import { startServer } from "../src/server.js";
-
-startServer();
+// Legacy alias: @6afe/dev-toolkit-mcp is now udda.
+import "./udda.js";
