@@ -30,14 +30,15 @@ function rpcSession(lines) {
 test("initialize echoes client protocol version", () => {
   const res = handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } });
   assert.equal(res.result.protocolVersion, "2025-03-26");
-  assert.deepEqual(res.result.capabilities, { tools: {} });
+  assert.deepEqual(res.result.capabilities, { tools: { listChanged: false } });
   assert.equal(res.result.serverInfo.name, "dev-toolkit-mcp");
-  assert.equal(res.result.serverInfo.version, "1.0.0");
+  assert.equal(res.result.serverInfo.version, "1.1.0");
 });
 
-test("initialize defaults protocol version", () => {
-  const res = handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
-  assert.equal(res.result.protocolVersion, "2024-11-05");
+test("initialize negotiates: unsupported version gets newest supported", () => {
+  const res = handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "1999-01-01" } });
+  assert.equal(res.result.protocolVersion, "2025-06-18");
+  assert.match(res.result.instructions, /Deterministic/);
 });
 
 test("notifications/initialized gets no response", () => {
@@ -57,13 +58,16 @@ test("unknown notification is ignored", () => {
   assert.equal(handleMessage({ jsonrpc: "2.0", method: "notifications/whatever" }), null);
 });
 
-test("tools/list exposes 10 tools with schemas", () => {
+test("tools/list exposes 14 tools with schemas and annotations", () => {
   const res = handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/list" });
-  assert.equal(res.result.tools.length, 10);
+  assert.equal(res.result.tools.length, 14);
   for (const tool of res.result.tools) {
     assert.equal(typeof tool.name, "string");
     assert.equal(typeof tool.description, "string");
     assert.equal(tool.inputSchema.type, "object");
+    assert.equal(tool.inputSchema.additionalProperties, false);
+    assert.equal(tool.annotations.readOnlyHint, true);
+    assert.equal(tool.annotations.openWorldHint, false);
   }
 });
 
@@ -105,7 +109,7 @@ test("spawned server handles a full session", async () => {
   ]);
   assert.equal(messages.length, 4);
   assert.equal(messages[0].result.serverInfo.name, "dev-toolkit-mcp");
-  assert.equal(messages[1].result.tools.length, 10);
+  assert.equal(messages[1].result.tools.length, 14);
   assert.equal(messages[2].result.content[0].text, "الاداره");
   assert.deepEqual(messages[3].result, {});
 });
@@ -298,6 +302,10 @@ test("every listed tool is callable through tools/call", () => {
     zatca_qr_payload: { sellerName: "Shop", vatNumber: "310122393500003", timestamp: "2026-12-16T10:00:00Z", total: 115, vatTotal: 15 },
     scan_env_secrets: { text: "PORT=3000" },
     slugify_arabic: { text: "مرحبا" },
+    hijri_today: { timezone: "Asia/Riyadh" },
+    hijri_to_gregorian: { year: 1448, month: 7, day: 6 },
+    cron_next_runs: { expression: "0 9 * * 1-5", count: 2 },
+    redact_env: { text: "PORT=3000" },
   };
   for (const tool of listTools()) {
     const res = handleMessage({
@@ -307,4 +315,70 @@ test("every listed tool is callable through tools/call", () => {
     assert.ok(res.result.content[0].text.length > 0, tool.name);
     assert.notEqual(res.result.isError, true, tool.name);
   }
+});
+
+/* ---------- v1.1.0 tools + protocol ---------- */
+
+test("hijri_to_gregorian round-trips hijri_convert", async () => {
+  const { hijriToGregorian } = await import("../src/index.js");
+  for (const iso of ["2026-12-16", "2024-02-29", "2000-01-01", "1970-01-01"]) {
+    const h = hijriConvert(iso);
+    assert.equal(hijriToGregorian(h.year, h.month, h.day).iso, iso);
+  }
+  assert.throws(() => hijriToGregorian(1448, 13, 1), /month/);
+  assert.throws(() => hijriToGregorian(1448, 2, 30), /day must be between 1 and 29/);
+});
+
+test("hijri_today respects timezone and rejects unknown zones", async () => {
+  const { hijriToday } = await import("../src/index.js");
+  const fixed = new Date("2026-12-17T22:30:00Z"); // already Dec 18 in Riyadh
+  assert.equal(hijriToday("Asia/Riyadh", fixed).gregorian, "2026-12-18");
+  assert.equal(hijriToday("UTC", fixed).gregorian, "2026-12-17");
+  assert.throws(() => hijriToday("Nowhere/Place"), /unknown timezone/);
+});
+
+test("cron_next_runs honors count/from and validates", () => {
+  const res = callTool("cron_next_runs",
+    { expression: "0 9 * * 1-5", count: 2, from: "2026-12-18T10:00:00" }); // a Friday
+  assert.notEqual(res.isError, true);
+  assert.equal(res.structuredContent.runs.length, 2);
+  assert.equal(callTool("cron_next_runs", { expression: "0 9 * * *", count: 99 }).isError, true);
+  assert.equal(callTool("cron_next_runs", { expression: "0 9 * * *", from: "junk" }).isError, true);
+});
+
+test("redact_env hides secrets, keeps structure, never leaks originals", async () => {
+  const { redactEnv } = await import("../src/index.js");
+  const input = "# cfg\nPORT=3000\nAPI_KEY=supersecretvalue123\nGREETING=hello\nPLACEHOLDER_KEY=your-key-here\n";
+  const result = redactEnv(input);
+  assert.match(result.redacted, /PORT=3000/);
+  assert.match(result.redacted, /API_KEY=\[REDACTED\]/);
+  assert.match(result.redacted, /GREETING=hello/);
+  assert.match(result.redacted, /PLACEHOLDER_KEY=your-key-here/);
+  assert.ok(!result.redacted.includes("supersecretvalue123"));
+  assert.deepEqual(result.keys, ["API_KEY"]);
+});
+
+test("tools/call unknown tool is a -32602 protocol error", () => {
+  const res = handleMessage({ jsonrpc: "2.0", id: 5, method: "tools/call",
+    params: { name: "nope", arguments: {} } });
+  assert.equal(res.error.code, -32602);
+  const badArgs = handleMessage({ jsonrpc: "2.0", id: 6, method: "tools/call",
+    params: { name: "tafqeet", arguments: [1] } });
+  assert.equal(badArgs.error.code, -32602);
+});
+
+test("missing required arguments get a clear isError message", () => {
+  const res = callTool("tafqeet", {});
+  assert.equal(res.isError, true);
+  assert.match(res.content[0].text, /missing required argument\(s\): amount/);
+});
+
+test("JSON-RPC batch requests are answered, notifications filtered", () => {
+  const res = handleMessage([
+    { jsonrpc: "2.0", id: 1, method: "ping" },
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "slugify_arabic", arguments: { text: "مرحبا" } } },
+  ]);
+  assert.equal(res.length, 2);
+  assert.equal(handleMessage([]).error.code, -32600);
 });

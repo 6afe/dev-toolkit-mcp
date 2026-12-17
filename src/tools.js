@@ -138,6 +138,74 @@ export function hijriConvert(date) {
   };
 }
 
+function islamicToJdn(year, month, day) {
+  return day + Math.ceil(29.5 * (month - 1)) + (year - 1) * 354 +
+    Math.floor((3 + 11 * year) / 30) + 1948439;
+}
+function jdnToGregorian(jdn) {
+  let l = jdn + 68569;
+  const n = Math.floor((4 * l) / 146097);
+  l = l - Math.floor((146097 * n + 3) / 4);
+  const i = Math.floor((4000 * (l + 1)) / 1461001);
+  l = l - Math.floor((1461 * i) / 4) + 31;
+  const j = Math.floor((80 * l) / 2447);
+  const day = l - Math.floor((2447 * j) / 80);
+  l = Math.floor(j / 11);
+  const month = j + 2 - 12 * l;
+  const year = 100 * (n - 49) + i + l;
+  return { year, month, day };
+}
+function isIslamicLeapYear(year) {
+  return ((11 * year + 14) % 30) < 11;
+}
+/** Convert a Hijri date (arithmetic/civil calendar) to Gregorian. */
+export function hijriToGregorian(year, month, day) {
+  for (const [name, value] of [["year", year], ["month", month], ["day", day]]) {
+    if (!Number.isInteger(value)) throw new TypeError(`${name} must be an integer`);
+  }
+  if (year < 1) throw new RangeError("year must be at least 1");
+  if (month < 1 || month > 12) throw new RangeError("month must be between 1 and 12");
+  const monthLength = month === 12
+    ? (isIslamicLeapYear(year) ? 30 : 29)
+    : (month % 2 === 1 ? 30 : 29);
+  if (day < 1 || day > monthLength) {
+    throw new RangeError(`day must be between 1 and ${monthLength} for ${HIJRI_MONTHS[month - 1]} ${year}`);
+  }
+  const g = jdnToGregorian(islamicToJdn(year, month, day));
+  const pad = (n) => String(n).padStart(2, "0");
+  return {
+    ...g,
+    iso: `${g.year}-${pad(g.month)}-${pad(g.day)}`,
+    hijri: { year, month, day, monthName: HIJRI_MONTHS[month - 1], monthNameAr: HIJRI_MONTHS_AR[month - 1] },
+    calendar: "islamic-civil (arithmetic; may differ by a day from sighting-based calendars)",
+  };
+}
+/**
+ * Today's date in both calendars. `timezone` is an IANA name
+ * (e.g. "Asia/Riyadh"); defaults to the server's local timezone.
+ */
+export function hijriToday(timezone, now = new Date()) {
+  let gregorianIso;
+  if (timezone !== undefined) {
+    requireString(timezone, "timezone");
+    try {
+      gregorianIso = new Intl.DateTimeFormat("en-CA", {
+        timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit",
+      }).format(now);
+    } catch {
+      throw new TypeError(`unknown timezone: ${timezone} (use an IANA name like Asia/Riyadh)`);
+    }
+  } else {
+    const pad = (n) => String(n).padStart(2, "0");
+    gregorianIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  }
+  return {
+    gregorian: gregorianIso,
+    hijri: hijriConvert(gregorianIso),
+    timezone: timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+}
+
 /* ---------------- Cron ---------------- */
 const MONTH_NAMES = { JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,DEC:12 };
 const DOW_NAMES = { SUN:0,MON:1,TUE:2,WED:3,THU:4,FRI:5,SAT:6 };
@@ -417,6 +485,41 @@ export function scanEnvSecrets(text) {
   return { findings, count: findings.length, note: "Heuristic scan; previews are masked. Rotate anything that was ever committed." };
 }
 
+/**
+ * Redact secret values from .env text so it is safe to paste into an
+ * issue, chat, or log. Keys, comments, ordering and non-secret values
+ * are preserved; secret-looking assignments and known key formats
+ * anywhere on a line become [REDACTED]. Placeholders are left alone.
+ * Original values are never included in the result.
+ */
+export function redactEnv(text) {
+  requireString(text, "text");
+  const redactedKeys = [];
+  const lines = text.split(/\r?\n/).map((line) => {
+    let out = line;
+    for (const [, pattern] of SECRET_PATTERNS) {
+      pattern.lastIndex = 0;
+      out = out.replace(pattern, "[REDACTED]");
+    }
+    const assignment = out.match(/^(\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*)(.+?)\s*$/);
+    if (assignment) {
+      const [, prefix, key, rawValue] = assignment;
+      const value = rawValue.replace(/^["']|["']$/g, "");
+      const secretKey = /(SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE|API_?KEY|CREDENTIAL|AUTH)/i.test(key);
+      const highEntropy = value.length >= 32 && shannonEntropy(value) >= 4.2 &&
+        /[a-z]/.test(value) && /[A-Z0-9]/.test(value);
+      if (!PLACEHOLDER.test(value) && value !== "[REDACTED]" &&
+          ((secretKey && value.length >= 8) || highEntropy)) {
+        redactedKeys.push(key);
+        return `${prefix}[REDACTED]`;
+      }
+      if (out !== line) redactedKeys.push(key);
+    }
+    return out;
+  });
+  return { redacted: lines.join("\n"), count: redactedKeys.length, keys: redactedKeys };
+}
+
 /* ---------------- Tool registry ---------------- */
 function textResult(text, structuredContent) {
   const result = { content: [{ type: "text", text }] };
@@ -462,6 +565,7 @@ export const TOOLS = [
   },
   {
     name: "roll_dice",
+    annotations: { idempotentHint: false },
     description: "Roll dice notation like 2d6+3, d20, 2d20kh1 (advantage) or 2d20kl1 (disadvantage). Pass a seed for reproducible rolls.",
     inputSchema: { type: "object", properties: { notation: { type: "string" }, seed: { type: ["string", "number"] } }, required: ["notation"] },
     handler: ({ notation, seed }) => {
@@ -531,10 +635,79 @@ export const TOOLS = [
     inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
     handler: ({ text }) => textResult(slugifyArabic(text), { slug: slugifyArabic(text) }),
   },
+  {
+    name: "hijri_today",
+    description: "Today's date in Gregorian and Hijri (arithmetic/civil calendar). Optional IANA timezone, e.g. Asia/Riyadh; defaults to the server's local timezone.",
+    annotations: { idempotentHint: false },
+    inputSchema: { type: "object", properties: { timezone: { type: "string", description: "IANA timezone, e.g. Asia/Riyadh" } } },
+    handler: ({ timezone }) => {
+      const result = hijriToday(timezone);
+      const h = result.hijri;
+      return textResult(
+        `${result.gregorian} (${result.timezone}) = ${h.day} ${h.monthNameAr} ${h.year} هـ (${h.iso})`,
+        result,
+      );
+    },
+  },
+  {
+    name: "hijri_to_gregorian",
+    description: "Convert a Hijri date (year, month, day) to Gregorian using the arithmetic (civil) Islamic calendar. Inverse of hijri_convert.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        year: { type: "integer", description: "Hijri year, e.g. 1448" },
+        month: { type: "integer", minimum: 1, maximum: 12 },
+        day: { type: "integer", minimum: 1, maximum: 30 },
+      },
+      required: ["year", "month", "day"],
+    },
+    handler: ({ year, month, day }) => {
+      const result = hijriToGregorian(year, month, day);
+      return textResult(`${day} ${result.hijri.monthNameAr} ${year} هـ = ${result.iso}`, result);
+    },
+  },
+  {
+    name: "cron_next_runs",
+    description: "List the next N run times of a 5-field cron expression (local time). count 1-50 (default 5); optional ISO `from` start time.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        expression: { type: "string", example: "30 8 * * 1-5" },
+        count: { type: "integer", minimum: 1, maximum: 50, default: 5 },
+        from: { type: "string", description: "ISO date-time to start from (default: now)" },
+      },
+      required: ["expression"],
+    },
+    handler: ({ expression, count = 5, from }) => {
+      if (!Number.isInteger(count) || count < 1 || count > 50) {
+        throw new RangeError("count must be an integer between 1 and 50");
+      }
+      const start = from === undefined ? new Date() : new Date(from);
+      if (Number.isNaN(start.getTime())) throw new TypeError("from must be a valid ISO date-time");
+      const runs = nextCronRuns(expression, { from: start, count }).map((d) => d.toISOString());
+      return textResult(runs.join("\n"), { expression, count, runs });
+    },
+  },
+  {
+    name: "redact_env",
+    description: "Redact secret values from .env text so it is safe to paste into an issue or chat. Keys, comments and non-secret values are preserved; originals are never returned.",
+    inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+    handler: ({ text }) => {
+      const result = redactEnv(text);
+      return textResult(result.redacted, result);
+    },
+  },
 ];
 
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+
 export function listTools() {
-  return TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+  return TOOLS.map(({ name, description, inputSchema, annotations }) => ({
+    name,
+    description,
+    inputSchema: { ...inputSchema, additionalProperties: false },
+    annotations: { ...READ_ONLY, idempotentHint: true, ...(annotations ?? {}) },
+  }));
 }
 
 export function callTool(name, args = {}) {
@@ -542,8 +715,19 @@ export function callTool(name, args = {}) {
   if (!tool) {
     return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
   }
+  const input = args ?? {};
+  if (typeof input !== "object" || Array.isArray(input)) {
+    return { content: [{ type: "text", text: `Error: arguments for ${name} must be an object` }], isError: true };
+  }
+  const missing = (tool.inputSchema.required ?? []).filter((k) => input[k] === undefined);
+  if (missing.length) {
+    return {
+      content: [{ type: "text", text: `Error: ${name} is missing required argument(s): ${missing.join(", ")}` }],
+      isError: true,
+    };
+  }
   try {
-    return tool.handler(args ?? {});
+    return tool.handler(input);
   } catch (error) {
     return { content: [{ type: "text", text: `Error: ${error.message}` }], isError: true };
   }

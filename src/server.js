@@ -6,8 +6,10 @@
 import { createInterface } from "node:readline";
 import { listTools, callTool } from "./tools.js";
 
-export const SERVER_INFO = { name: "dev-toolkit-mcp", version: "1.0.0" };
+export const SERVER_INFO = { name: "dev-toolkit-mcp", version: "1.1.0" };
 export const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
+/** Protocol revisions this server actually implements, newest first. */
+export const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 function response(id, result) {
   return { jsonrpc: "2.0", id, result };
@@ -21,19 +23,40 @@ function errorResponse(id, code, message) {
  * Returns a response object, or null for notifications.
  */
 export function handleMessage(message) {
-  if (!message || typeof message !== "object" || typeof message.method !== "string") {
+  // JSON-RPC batch (allowed by protocol 2024-11-05; newer clients do not
+  // send batches, but answering them costs nothing).
+  if (Array.isArray(message)) {
+    if (message.length === 0) return errorResponse(null, -32600, "Invalid Request: empty batch");
+    const replies = message.map((m) => handleMessage(m)).filter((r) => r !== null);
+    return replies.length ? replies : null;
+  }
+  if (!message || typeof message !== "object" || typeof message.method !== "string" ||
+      (message.jsonrpc !== undefined && message.jsonrpc !== "2.0")) {
     return errorResponse(message?.id ?? null, -32600, "Invalid Request");
   }
   const { id, method, params } = message;
   const isNotification = id === undefined || id === null;
 
   switch (method) {
-    case "initialize":
+    case "initialize": {
+      // Version negotiation: echo the client's version only when we
+      // actually support it; otherwise answer with our newest supported
+      // revision and let the client decide whether to continue.
+      const requested = params?.protocolVersion;
+      const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requested)
+        ? requested
+        : SUPPORTED_PROTOCOL_VERSIONS[0];
       return response(id, {
-        protocolVersion: params?.protocolVersion ?? DEFAULT_PROTOCOL_VERSION,
-        capabilities: { tools: {} },
+        protocolVersion,
+        capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
+        instructions:
+          "Deterministic developer utilities: Arabic normalization/slug/tafqeet, " +
+          "Hijri conversion (both directions, plus today), cron explanation and " +
+          "next runs, seeded dice/loot, Saudi IBAN validation, ZATCA QR payloads, " +
+          "and .env secret scanning/redaction. All tools are read-only and local.",
       });
+    }
     case "notifications/initialized":
     case "notifications/cancelled":
       return null;
@@ -44,9 +67,18 @@ export function handleMessage(message) {
     case "tools/call": {
       const name = params?.name;
       if (typeof name !== "string") {
-        return errorResponse(id, -32602, "tools/call requires params.name");
+        return errorResponse(id, -32602, "tools/call requires params.name (string)");
       }
-      return response(id, callTool(name, params?.arguments ?? {}));
+      const args = params?.arguments ?? {};
+      if (typeof args !== "object" || args === null || Array.isArray(args)) {
+        return errorResponse(id, -32602, "tools/call params.arguments must be an object");
+      }
+      if (!listTools().some((t) => t.name === name)) {
+        // Per MCP spec, an unknown tool is a protocol error (-32602),
+        // not tool-result content.
+        return errorResponse(id, -32602, `Unknown tool: ${name}`);
+      }
+      return response(id, callTool(name, args));
     }
     default:
       if (isNotification) return null;

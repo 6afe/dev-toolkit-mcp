@@ -5,10 +5,11 @@ A zero-dependency [Model Context Protocol](https://modelcontextprotocol.io)
 **deterministic developer utilities**: the calculations and validations an
 LLM should not guess at, implemented as exact local tools.
 
-Arabic text normalization and tafqeet, Hijri date conversion, cron
-explanation, seeded dice and loot simulation for game developers, Saudi
-IBAN validation, ZATCA e-invoice QR payloads, and `.env` secret scanning —
-in one stdio server with no dependencies and no network calls.
+Arabic text normalization and tafqeet, Hijri date conversion (both
+directions, plus today), cron explanation and next runs, seeded dice and
+loot simulation for game developers, Saudi IBAN validation, ZATCA
+e-invoice QR payloads, and `.env` secret scanning/redaction — 14 tools in
+one stdio server with no dependencies and no network calls.
 
 ## Install
 
@@ -27,7 +28,24 @@ Add to your `claude_desktop_config.json`:
   "mcpServers": {
     "dev-toolkit": {
       "command": "npx",
-      "args": ["-y", "dev-toolkit-mcp"]
+      "args": ["-y", "@6afe/dev-toolkit-mcp"]
+    }
+  }
+}
+```
+
+### VS Code
+
+Add to `.vscode/mcp.json` in your workspace (VS Code uses a `servers`
+key, not `mcpServers`):
+
+```json
+{
+  "servers": {
+    "dev-toolkit": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@6afe/dev-toolkit-mcp"]
     }
   }
 }
@@ -56,9 +74,18 @@ npx -y @6afe/dev-toolkit-mcp
 | `zatca_qr_payload` | ZATCA Phase 1 e-invoice QR payload (TLV base64) | ready to render as a QR code |
 | `scan_env_secrets` | Find suspicious secrets in `.env` text (masked previews) | catch committed keys before deploy |
 | `slugify_arabic` | URL-safe Latin slug from Arabic text | `مرحبا بالعالم` → `mrhba-balaalm` |
+| `hijri_today` | Today in Gregorian + Hijri, optional IANA timezone | `Asia/Riyadh` → `2026-12-17 = 7 رجب 1448 هـ` |
+| `hijri_to_gregorian` | Hijri date → Gregorian (inverse of `hijri_convert`) | `1448-07-06` → `2026-12-16` |
+| `cron_next_runs` | Next N run times of a cron expression | `0 9 * * 1-5`, count 5 → weekday 09:00s |
+| `redact_env` | Redact secret values from `.env` text, safe to paste | `API_KEY=…` → `API_KEY=[REDACTED]` |
 
 Every tool returns human-readable text plus `structuredContent` for
-programmatic use. Tool errors come back as `isError` content, never crashes.
+programmatic use. Tool errors come back as `isError` content, never
+crashes; an unknown tool name is a JSON-RPC `-32602` protocol error, as
+the MCP spec requires. Tools declare `readOnlyHint`/`openWorldHint`
+annotations and closed input schemas. The server negotiates the MCP
+protocol version (`2025-06-18`, `2025-03-26`, `2024-11-05`) instead of
+blindly echoing whatever the client sent.
 
 ## Why deterministic tools?
 
@@ -86,6 +113,8 @@ node bin/dev-toolkit-mcp.js < examples/session.jsonl
   differ by a day from sighting-based calendars such as Umm al-Qura.
 - `scan_env_secrets` is heuristic and masks previews; rotate anything
   that was ever committed, whether or not the scan flags it.
+  `redact_env` uses the same heuristics — review its output before
+  pasting it anywhere public.
 - Seeded dice/loot use a small game PRNG (mulberry32) — reproducible,
   not cryptographic.
 

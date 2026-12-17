@@ -1,1 +1,48 @@
-{"author":"Mohammed Alshehri (6afe)","bin":{"dev-toolkit-mcp":"./bin/dev-toolkit-mcp.js"},"bugs":{"url":"https://github.com/6afe/dev-toolkit-mcp/issues"},"description":"Zero-dependency MCP server bundling deterministic developer utilities for Claude and other MCP clients: Arabic normalization and tafqeet, Hijri conversion, cron explanation, seeded dice and loot simulation, Saudi IBAN validation, ZATCA QR payloads, and .env secret scanning.","engines":{"node":">=18"},"files":["src","bin","README.md","LICENSE"],"homepage":"https://github.com/6afe/dev-toolkit-mcp#readme","keywords":["mcp","model-context-protocol","claude","claude-code","arabic","hijri","cron","game-dev","saudi","zatca"],"license":"MIT","main":"./src/index.js","name": "@6afe/dev-toolkit-mcp","publishConfig":{"access":"public"},"repository":{"type":"git","url":"git+https://github.com/6afe/dev-toolkit-mcp.git"},"scripts":{"start":"node bin/dev-toolkit-mcp.js","test":"node --test"},"type":"module","version":"1.0.0"}
+{
+  "author": "Mohammed Alshehri (6afe)",
+  "bin": {
+    "dev-toolkit-mcp": "./bin/dev-toolkit-mcp.js"
+  },
+  "bugs": {
+    "url": "https://github.com/6afe/dev-toolkit-mcp/issues"
+  },
+  "description": "Zero-dependency MCP server bundling deterministic developer utilities for Claude and other MCP clients: Arabic normalization, slug and tafqeet, Hijri conversion both ways plus today, cron explanation and next runs, seeded dice and loot simulation, Saudi IBAN validation, ZATCA QR payloads, and .env secret scanning/redaction.",
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "src",
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "homepage": "https://github.com/6afe/dev-toolkit-mcp#readme",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "claude",
+    "claude-code",
+    "arabic",
+    "hijri",
+    "cron",
+    "game-dev",
+    "saudi",
+    "zatca"
+  ],
+  "license": "MIT",
+  "main": "./src/index.js",
+  "name": "@6afe/dev-toolkit-mcp",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/6afe/dev-toolkit-mcp.git"
+  },
+  "scripts": {
+    "start": "node bin/dev-toolkit-mcp.js",
+    "test": "node --test"
+  },
+  "type": "module",
+  "version": "1.1.0"
+}

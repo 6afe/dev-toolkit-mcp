@@ -7,6 +7,8 @@ export {
   numberToArabicWords,
   tafqeet,
   hijriConvert,
+  hijriToGregorian,
+  hijriToday,
   parseCron,
   explainCron,
   nextCronRuns,
@@ -16,5 +18,6 @@ export {
   validateSaudiIban,
   zatcaQrPayload,
   scanEnvSecrets,
+  redactEnv,
 } from "./tools.js";
-export { handleMessage, handleLine, startServer, SERVER_INFO, DEFAULT_PROTOCOL_VERSION } from "./server.js";
+export { handleMessage, handleLine, startServer, SERVER_INFO, DEFAULT_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "./server.js";
