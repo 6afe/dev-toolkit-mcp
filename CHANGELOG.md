@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1
+
+- Published as `@6afe/udda` (npm blocked the unscoped name for similarity).
+
+
 ## 1.2.0
 
 - **Rebrand: `@6afe/dev-toolkit-mcp` is now `udda`** (عدة, "toolkit"). Update MCP configs to `npx -y udda`; the

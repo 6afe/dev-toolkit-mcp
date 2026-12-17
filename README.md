@@ -3,7 +3,7 @@
 > **udda** (عدة, "toolkit") — a kit of deterministic developer
 > tools for your MCP client. Formerly `@6afe/dev-toolkit-mcp`; same
 > tools, new name. The old package and `dev-toolkit-mcp` bin alias
-> still work, but new configs should use `udda`.
+> still work, but new configs should use `@6afe/udda`.
 
 A zero-dependency [Model Context Protocol](https://modelcontextprotocol.io)
 (MCP) server that gives Claude — and any other MCP client — a bundle of
@@ -22,7 +22,7 @@ in one stdio server with no dependencies and no network calls.
 ### Claude Code
 
 ```bash
-claude mcp add udda -- npx -y udda
+claude mcp add udda -- npx -y @6afe/udda
 ```
 
 ### Claude Desktop
@@ -34,7 +34,7 @@ Add to your `claude_desktop_config.json`:
   "mcpServers": {
     "udda": {
       "command": "npx",
-      "args": ["-y", "udda"]
+      "args": ["-y", "@6afe/udda"]
     }
   }
 }
@@ -51,7 +51,7 @@ key, not `mcpServers`):
     "udda": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "udda"]
+      "args": ["-y", "@6afe/udda"]
     }
   }
 }
@@ -63,7 +63,7 @@ The server speaks MCP over stdio (JSON-RPC 2.0, newline-delimited).
 Run it directly:
 
 ```bash
-npx -y udda
+npx -y @6afe/udda
 ```
 
 ## Tools
@@ -116,7 +116,7 @@ node bin/udda.js < examples/session.jsonl
 ## What's new in 1.2.0
 
 **Rebrand: `@6afe/dev-toolkit-mcp` is now `udda`** — update your
-MCP config to `npx -y udda` (the old bin name remains as an
+MCP config to `npx -y @6afe/udda` (the old bin name remains as an
 alias). Four new tools (18 total): `bayan_normalize`,
 `generate_uuid`, `format_json`, and `hash_text`.
 
