@@ -636,6 +636,95 @@ export function hashText(text, options = {}) {
   };
 }
 
+/* ---------------- encode_decode / jwt_decode ---------------- */
+export function encodeDecode(text, format, direction = "encode") {
+  requireString(text, "text");
+  if (!["base64", "base64url", "url", "hex"].includes(format)) throw new RangeError("format must be base64, base64url, url or hex");
+  if (!["encode", "decode"].includes(direction)) throw new RangeError("direction must be encode or decode");
+  let output;
+  if (direction === "encode") {
+    output = format === "url" ? encodeURIComponent(text) : Buffer.from(text, "utf8").toString(format);
+  } else if (format === "url") {
+    try { output = decodeURIComponent(text); } catch { throw new RangeError("input is not valid percent-encoding"); }
+  } else {
+    const pattern = format === "hex" ? /^(?:[0-9a-f]{2})*$/i : format === "base64" ? /^[A-Za-z0-9+/]*={0,2}$/ : /^[A-Za-z0-9_-]*$/;
+    const compact = text.replace(/\s+/g, "");
+    if (!pattern.test(compact) || (format !== "hex" && compact.replace(/=+$/, "").length % 4 === 1)) {
+      throw new RangeError(`input is not valid ${format}`);
+    }
+    try { output = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(compact, format)); }
+    catch { throw new RangeError("decoded bytes are not valid UTF-8 text"); }
+  }
+  return { format, direction, output };
+}
+
+function b64urlJson(part, label) {
+  if (!/^[A-Za-z0-9_-]+$/.test(part)) throw new RangeError(`JWT ${label} is not base64url`);
+  try { return JSON.parse(Buffer.from(part, "base64url").toString("utf8")); }
+  catch { throw new RangeError(`JWT ${label} is not valid JSON`); }
+}
+
+/** Decode only. The signature is NOT verified. */
+export function jwtDecode(token, now = new Date()) {
+  requireString(token, "token");
+  if (Number.isNaN(now.getTime())) throw new TypeError("now must be a valid ISO date-time");
+  const parts = token.trim().replace(/^Bearer\s+/i, "").split(".");
+  if (parts.length !== 3) throw new RangeError("a JWT has 3 dot-separated parts");
+  const header = b64urlJson(parts[0], "header");
+  const payload = b64urlJson(parts[1], "payload");
+  const iso = (v) => (typeof v === "number" && Number.isFinite(v) ? new Date(v * 1000).toISOString() : undefined);
+  const result = { header, payload, signatureVerified: false, hasSignature: parts[2].length > 0 };
+  if (iso(payload.exp)) { result.expiresAt = iso(payload.exp); result.expired = now.getTime() >= payload.exp * 1000; }
+  if (iso(payload.nbf)) { result.notBefore = iso(payload.nbf); result.notYetValid = now.getTime() < payload.nbf * 1000; }
+  if (iso(payload.iat)) result.issuedAt = iso(payload.iat);
+  if (header.alg === "none") result.warning = "alg is none: the token is unsigned";
+  return result;
+}
+
+/* ---------------- Argument validation (JSON Schema subset) ---------------- */
+function typeOf(value) {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (Number.isInteger(value)) return "integer";
+  return typeof value;
+}
+function matchesType(value, type) {
+  const actual = typeOf(value);
+  return type === "number" ? actual === "number" || actual === "integer" : actual === type;
+}
+/** Returns a list of readable problems ([] when valid). */
+export function validateArgs(schema, value, path = "") {
+  const problems = [];
+  const label = path || "arguments";
+  if (schema.type !== undefined) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (!types.some((t) => matchesType(value, t))) return [`${label} must be ${types.join(" or ")} (got ${typeOf(value)})`];
+  }
+  if (schema.enum && !schema.enum.includes(value)) problems.push(`${label} must be one of: ${schema.enum.join(", ")}`);
+  if (typeof value === "number") {
+    if (schema.minimum !== undefined && value < schema.minimum) problems.push(`${label} must be >= ${schema.minimum}`);
+    if (schema.maximum !== undefined && value > schema.maximum) problems.push(`${label} must be <= ${schema.maximum}`);
+  }
+  if (Array.isArray(value) && schema.items) {
+    value.forEach((item, i) => problems.push(...validateArgs(schema.items, item, `${label}[${i}]`)));
+  }
+  if (typeOf(value) === "object" && schema.properties) {
+    const prefix = path ? `${path}.` : "";
+    for (const key of schema.required ?? []) {
+      if (value[key] === undefined) problems.push(`${prefix}${key} is required`);
+    }
+    for (const [key, v] of Object.entries(value)) {
+      const sub = schema.properties[key];
+      if (sub === undefined) {
+        if (!path) problems.push(`unknown argument: ${key}`);
+      } else if (v !== undefined) {
+        problems.push(...validateArgs(sub, v, `${prefix}${key}`));
+      }
+    }
+  }
+  return problems;
+}
+
 /* ---------------- Tool registry ---------------- */
 function textResult(text, structuredContent) {
   const result = { content: [{ type: "text", text }] };
@@ -881,6 +970,42 @@ export const TOOLS = [
       return textResult(result.digest, result);
     },
   },
+  {
+    name: "encode_decode",
+    description: "Encode or decode UTF-8 text as base64, base64url, url (percent-encoding) or hex. Decoding invalid input returns a clear error instead of garbage.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string" },
+        format: { type: "string", enum: ["base64", "base64url", "url", "hex"] },
+        direction: { type: "string", enum: ["encode", "decode"], default: "encode" },
+      },
+      required: ["text", "format"],
+    },
+    handler: ({ text, format, direction }) => {
+      const result = encodeDecode(text, format, direction);
+      return textResult(result.output, result);
+    },
+  },
+  {
+    name: "jwt_decode",
+    description: "Decode a JWT's header and payload WITHOUT verifying the signature (inspection only; never trust the claims). Reports exp/nbf/iat as ISO times and whether it is expired.",
+    annotations: { idempotentHint: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        token: { type: "string" },
+        now: { type: "string", description: "ISO date-time for the expiry check (default: current time)" },
+      },
+      required: ["token"],
+    },
+    handler: ({ token, now }) => {
+      const result = jwtDecode(token, now === undefined ? new Date() : new Date(now));
+      const lines = [`alg: ${result.header.alg ?? "?"}`, "signatureVerified: false"];
+      if (result.expiresAt) lines.push(`expires: ${result.expiresAt} (${result.expired ? "EXPIRED" : "not expired"})`);
+      return textResult(lines.join("\n"), result);
+    },
+  },
 ];
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
@@ -888,6 +1013,7 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: f
 export function listTools() {
   return TOOLS.map(({ name, description, inputSchema, annotations }) => ({
     name,
+    title: name.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(" "),
     description,
     inputSchema: { ...inputSchema, additionalProperties: false },
     annotations: { ...READ_ONLY, idempotentHint: true, ...(annotations ?? {}) },
@@ -903,12 +1029,15 @@ export function callTool(name, args = {}) {
   if (typeof input !== "object" || Array.isArray(input)) {
     return { content: [{ type: "text", text: `Error: arguments for ${name} must be an object` }], isError: true };
   }
-  const missing = (tool.inputSchema.required ?? []).filter((k) => input[k] === undefined);
-  if (missing.length) {
-    return {
-      content: [{ type: "text", text: `Error: ${name} is missing required argument(s): ${missing.join(", ")}` }],
-      isError: true,
-    };
+  // MCP: bad arguments are tool execution errors (isError), so the model
+  // can read the message and retry.
+  const problems = validateArgs(tool.inputSchema, input);
+  if (problems.length) {
+    const missingOnly = problems.every((p) => p.endsWith(" is required"));
+    const text = missingOnly
+      ? `Error: ${name} is missing required argument(s): ${problems.map((p) => p.replace(" is required", "")).join(", ")}`
+      : `Error: invalid arguments for ${name}: ${problems.join("; ")}`;
+    return { content: [{ type: "text", text }], isError: true };
   }
   try {
     return tool.handler(input);

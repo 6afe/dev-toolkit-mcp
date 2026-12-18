@@ -4,12 +4,17 @@
  * diagnostics go to stderr.
  */
 import { createInterface } from "node:readline";
+import { readFileSync } from "node:fs";
 import { listTools, callTool } from "./tools.js";
 
-export const SERVER_INFO = { name: "udda", version: "1.2.0" };
+// Single source of truth for the version: package.json (the old hard-coded
+// string had drifted from the published version).
+const PKG_VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+
+export const SERVER_INFO = { name: "udda", title: "udda · عدة developer toolkit", version: PKG_VERSION };
 export const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
 /** Protocol revisions this server actually implements, newest first. */
-export const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+export const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 function response(id, result) {
   return { jsonrpc: "2.0", id, result };
@@ -64,8 +69,14 @@ export function handleMessage(message) {
       return null;
     case "ping":
       return isNotification ? null : response(id, {});
-    case "tools/list":
+    case "tools/list": {
+      // Every tool fits in one page, so no cursor is ever issued; a cursor
+      // from a client is therefore invalid.
+      if (params?.cursor !== undefined && params?.cursor !== null) {
+        return errorResponse(id, -32602, "Invalid cursor");
+      }
       return response(id, { tools: listTools() });
+    }
     case "tools/call": {
       const name = params?.name;
       if (typeof name !== "string") {

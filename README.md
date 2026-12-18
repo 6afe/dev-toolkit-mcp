@@ -14,7 +14,7 @@ Arabic text normalization and tafqeet, Hijri date conversion (both
 directions, plus today), cron explanation and next runs, seeded dice and
 loot simulation for game developers, Saudi IBAN validation, ZATCA
 e-invoice QR payloads, `.env` secret scanning/redaction, Bayan
-normalization, UUID generation, JSON formatting, and hashing — 18 tools
+normalization, UUID generation, JSON formatting, and hashing, base64/hex/URL encoding and JWT inspection — 20 tools
 in one stdio server with no dependencies and no network calls.
 
 ## Install
@@ -84,13 +84,15 @@ npx -y @6afe/udda
 | `hijri_to_gregorian` | Hijri date → Gregorian (inverse of `hijri_convert`) | `1448-07-06` → `2026-12-16` |
 | `cron_next_runs` | Next N run times of a cron expression | `0 9 * * 1-5`, count 5 → weekday 09:00s |
 | `redact_env` | Redact secret values from `.env` text, safe to paste | `API_KEY=…` → `API_KEY=[REDACTED]` |
+| `encode_decode` | base64 / base64url / url / hex, encode or decode UTF-8 | `hello` → `aGVsbG8=` |
+| `jwt_decode` | Decode a JWT header+payload, expiry check; **never verifies the signature** | `exp` → ISO time + `expired` flag |
 
 Every tool returns human-readable text plus `structuredContent` for
 programmatic use. Tool errors come back as `isError` content, never
 crashes; an unknown tool name is a JSON-RPC `-32602` protocol error, as
 the MCP spec requires. Tools declare `readOnlyHint`/`openWorldHint`
 annotations and closed input schemas. The server negotiates the MCP
-protocol version (`2025-06-18`, `2025-03-26`, `2024-11-05`) instead of
+protocol version (`2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`) instead of
 blindly echoing whatever the client sent.
 
 ## Why deterministic tools?
@@ -112,6 +114,10 @@ JSON-RPC session you can pipe into the server:
 ```bash
 node bin/udda.js < examples/session.jsonl
 ```
+
+## What's new in 1.3.0
+
+Two new tools (20 total): `encode_decode` and `jwt_decode` (decode-only, signature is never verified). Tool arguments are now validated against each tool's schema (wrong types, bad enums and out-of-range values return a readable `isError` message instead of an obscure failure). Protocol `2025-11-25` is negotiated. `serverInfo.version` now matches the package version.
 
 ## What's new in 1.2.0
 

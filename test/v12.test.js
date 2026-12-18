@@ -10,10 +10,14 @@ import {
   SERVER_INFO,
 } from "../src/index.js";
 
-test("udda identity and 18 tools", () => {
-  assert.deepEqual(SERVER_INFO, { name: "udda", version: "1.2.0" });
+import { readFileSync } from "node:fs";
+const PKG = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+
+test("udda identity and 20 tools", () => {
+  assert.equal(SERVER_INFO.name, "udda");
+  assert.equal(SERVER_INFO.version, PKG.version);
   const names = listTools().map((t) => t.name);
-  assert.equal(names.length, 18);
+  assert.equal(names.length, 20);
   for (const name of ["bayan_normalize", "generate_uuid", "format_json", "hash_text"]) {
     assert.ok(names.includes(name), name);
   }

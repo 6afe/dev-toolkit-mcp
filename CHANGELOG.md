@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- **Fix:** `serverInfo.version` was hard-coded to `1.2.0` (stale since 1.2.1); it is now read from `package.json`.
+- **Argument validation:** `tools/call` arguments are checked against each tool's input schema (types, enums, min/max, nested array items, unknown keys). Failures return `isError` with a readable message, as MCP expects for tool execution errors. Missing-argument messages keep their old wording.
+- **Protocol:** negotiates `2025-11-25` (newest), plus `2025-06-18`/`2025-03-26`/`2024-11-05`; `title` on serverInfo and every tool; `tools/list` rejects a cursor (single page). Checked from memory of the spec, not Context7 (server timed out).
+- **New tools (20 total):** `encode_decode` (base64, base64url, url, hex) and `jwt_decode` (inspect only, signature never verified, expiry check).
+- Tests: 50 -> 56 (new `test/v13.test.js`).
+
 ## 1.2.1
 
 - Published as `@6afe/udda` (npm blocked the unscoped name for similarity).

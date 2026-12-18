@@ -23,5 +23,8 @@ export {
   generateUuid,
   formatJson,
   hashText,
+  encodeDecode,
+  jwtDecode,
+  validateArgs,
 } from "./tools.js";
 export { handleMessage, handleLine, startServer, SERVER_INFO, DEFAULT_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "./server.js";

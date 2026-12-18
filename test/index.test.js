@@ -9,6 +9,8 @@ import {
   validateSaudiIban, zatcaQrPayload, scanEnvSecrets,
 } from "../src/index.js";
 
+import { readFileSync } from "node:fs";
+const PKG = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const BIN = fileURLToPath(new URL("../bin/dev-toolkit-mcp.js", import.meta.url));
 
 function rpcSession(lines) {
@@ -32,12 +34,12 @@ test("initialize echoes client protocol version", () => {
   assert.equal(res.result.protocolVersion, "2025-03-26");
   assert.deepEqual(res.result.capabilities, { tools: { listChanged: false } });
   assert.equal(res.result.serverInfo.name, "udda");
-  assert.equal(res.result.serverInfo.version, "1.2.0");
+  assert.equal(res.result.serverInfo.version, PKG.version);
 });
 
 test("initialize negotiates: unsupported version gets newest supported", () => {
   const res = handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "1999-01-01" } });
-  assert.equal(res.result.protocolVersion, "2025-06-18");
+  assert.equal(res.result.protocolVersion, "2025-11-25");
   assert.match(res.result.instructions, /Deterministic/);
 });
 
@@ -58,9 +60,9 @@ test("unknown notification is ignored", () => {
   assert.equal(handleMessage({ jsonrpc: "2.0", method: "notifications/whatever" }), null);
 });
 
-test("tools/list exposes 18 tools with schemas and annotations", () => {
+test("tools/list exposes 20 tools with schemas and annotations", () => {
   const res = handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/list" });
-  assert.equal(res.result.tools.length, 18);
+  assert.equal(res.result.tools.length, 20);
   for (const tool of res.result.tools) {
     assert.equal(typeof tool.name, "string");
     assert.equal(typeof tool.description, "string");
@@ -109,7 +111,7 @@ test("spawned server handles a full session", async () => {
   ]);
   assert.equal(messages.length, 4);
   assert.equal(messages[0].result.serverInfo.name, "udda");
-  assert.equal(messages[1].result.tools.length, 18);
+  assert.equal(messages[1].result.tools.length, 20);
   assert.equal(messages[2].result.content[0].text, "الاداره");
   assert.deepEqual(messages[3].result, {});
 });
@@ -310,6 +312,8 @@ test("every listed tool is callable through tools/call", () => {
     generate_uuid: { count: 1 },
     format_json: { text: "{\"a\":1}" },
     hash_text: { text: "abc" },
+    encode_decode: { text: "abc", format: "base64" },
+    jwt_decode: { token: "eyJhbGciOiJIUzI1NiJ9.e30.x" },
   };
   for (const tool of listTools()) {
     const res = handleMessage({
